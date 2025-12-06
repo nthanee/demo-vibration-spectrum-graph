@@ -1,0 +1,190 @@
+<div class="container mx-auto p-6 max-w-7xl">
+  <!-- Header -->
+  <div class="mb-6">
+    <h1 class="text-3xl font-bold text-gray-800 mb-2">Vibration Spectrum Analyzer</h1>
+    <p class="text-gray-600">Visualize accelerometer data in time-domain and frequency-domain</p>
+  </div>
+
+  <!-- Controls Card -->
+  <mat-card class="mb-6">
+    <mat-card-content>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+        <!-- File Selector -->
+        <mat-form-field class="w-full" appearance="outline">
+          <mat-label>Select Data File</mat-label>
+          <mat-select
+            [value]="selectedFile()"
+            (selectionChange)="onFileSelected($event.value)"
+            [disabled]="loading()"
+          >
+            @for (file of availableFiles(); track file) {
+              <mat-option [value]="file">
+                {{ file }}
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <!-- View Mode Toggle -->
+        <div class="flex flex-col">
+          <label class="text-sm text-gray-600 mb-2">View Mode</label>
+          <mat-button-toggle-group
+            [value]="viewMode()"
+            (change)="onViewModeChanged($event.value)"
+            [disabled]="!vibrationData() || loading()"
+            class="w-full"
+          >
+            <mat-button-toggle value="time" class="flex-1">
+              Time Domain
+            </mat-button-toggle>
+            <mat-button-toggle value="frequency" class="flex-1">
+              FFT Spectrum
+            </mat-button-toggle>
+          </mat-button-toggle-group>
+        </div>
+      </div>
+
+      <!-- G-Force Toggle (FFT mode only) -->
+      @if (viewMode() === 'frequency' && vibrationData()) {
+        <div class="mt-4">
+          <mat-checkbox
+            [checked]="useGForce()"
+            (change)="useGForce.set($event.checked); updateChart()"
+            color="accent"
+          >
+            Show in G-force units
+          </mat-checkbox>
+        </div>
+      }
+
+      <!-- Metadata Chips -->
+      @if (vibrationData()) {
+        <div class="mt-4 flex flex-wrap gap-2">
+          @if (vibrationData()!.metadata.deviceInfo) {
+            <mat-chip-set>
+              <mat-chip>
+                <strong>Device:</strong>&nbsp;{{ vibrationData()!.metadata.deviceInfo }}
+              </mat-chip>
+            </mat-chip-set>
+          }
+          @if (vibrationData()!.metadata.range) {
+            <mat-chip-set>
+              <mat-chip>
+                <strong>Range:</strong>&nbsp;{{ vibrationData()!.metadata.range }}
+              </mat-chip>
+            </mat-chip-set>
+          }
+          @if (vibrationData()!.metadata.sampleRate) {
+            <mat-chip-set>
+              <mat-chip>
+                <strong>Sample Rate:</strong>&nbsp;{{ vibrationData()!.metadata.sampleRate?.toFixed(2) || 'N/A' }} Hz
+              </mat-chip>
+            </mat-chip-set>
+          }
+          <mat-chip-set>
+            <mat-chip>
+              <strong>Data Points:</strong>&nbsp;{{ vibrationData()!.timestamps.length }}
+            </mat-chip>
+          </mat-chip-set>
+        </div>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  <!-- Chart Card -->
+  <mat-card>
+    <mat-card-content>
+      @if (loading()) {
+        <div class="flex justify-center items-center h-96">
+          <mat-spinner diameter="50"></mat-spinner>
+        </div>
+      } @else if (vibrationData() && chartOptions().series && chartOptions().series!.length > 0) {
+        <div class="chart-container">
+          <apx-chart
+            #chart
+            [series]="chartOptions().series!"
+            [chart]="chartOptions().chart!"
+            [xaxis]="chartOptions().xaxis!"
+            [yaxis]="chartOptions().yaxis!"
+            [stroke]="chartOptions().stroke!"
+            [dataLabels]="chartOptions().dataLabels!"
+            [legend]="chartOptions().legend!"
+            [tooltip]="chartOptions().tooltip!"
+            [colors]="chartOptions().colors!"
+          ></apx-chart>
+        </div>
+      } @else {
+        <div class="flex flex-col justify-center items-center h-96 text-gray-500">
+          <svg class="w-24 h-24 mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+              d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z">
+            </path>
+          </svg>
+          <p class="text-lg font-semibold">No Data Available</p>
+          <p class="text-sm">Select a data file to begin visualization</p>
+        </div>
+      }
+    </mat-card-content>
+  </mat-card>
+
+  <!-- Detected Peaks Table -->
+  @if (viewMode() === 'frequency' && vibrationData() && detectedPeaks().length > 0) {
+    <mat-card class="mt-6">
+      <mat-card-header>
+        <mat-card-title>Detected Frequency Peaks</mat-card-title>
+      </mat-card-header>
+      <mat-card-content>
+        <p class="text-sm text-gray-600 mb-4">
+          Significant frequencies detected in the vibration spectrum, sorted by amplitude:
+        </p>
+        <div class="overflow-x-auto">
+          <table mat-table [dataSource]="detectedPeaks()" class="w-full">
+            <!-- Rank Column -->
+            <ng-container matColumnDef="rank">
+              <th mat-header-cell *matHeaderCellDef class="font-bold">Rank</th>
+              <td mat-cell *matCellDef="let peak; let i = index">
+                @if (i === 0) {
+                  <span class="font-bold text-red-600">{{i + 1}} (Resonant)</span>
+                } @else {
+                  {{i + 1}}
+                }
+              </td>
+            </ng-container>
+
+            <!-- Channel Column -->
+            <ng-container matColumnDef="channel">
+              <th mat-header-cell *matHeaderCellDef class="font-bold">Channel</th>
+              <td mat-cell *matCellDef="let peak">
+                <span [class]="peak.channel === 'Ch_X' ? 'text-red-600' : peak.channel === 'Ch_Y' ? 'text-green-600' : 'text-blue-600'" class="font-semibold">
+                  {{peak.channel}}
+                </span>
+              </td>
+            </ng-container>
+
+            <!-- Frequency Column -->
+            <ng-container matColumnDef="frequency">
+              <th mat-header-cell *matHeaderCellDef class="font-bold">Frequency (Hz)</th>
+              <td mat-cell *matCellDef="let peak">{{peak.frequency.toFixed(2)}}</td>
+            </ng-container>
+
+            <!-- Amplitude Column -->
+            <ng-container matColumnDef="amplitude">
+              <th mat-header-cell *matHeaderCellDef class="font-bold">
+                @if (useGForce()) {
+                  Amplitude (G)
+                } @else {
+                  Amplitude (mm/s²)
+                }
+              </th>
+              <td mat-cell *matCellDef="let peak">{{peak.amplitude.toFixed(4)}}</td>
+            </ng-container>
+
+            <tr mat-header-row *matHeaderRowDef="['rank', 'channel', 'frequency', 'amplitude']"></tr>
+            <tr mat-row *matRowDef="let row; columns: ['rank', 'channel', 'frequency', 'amplitude'];"></tr>
+          </table>
+        </div>
+      </mat-card-content>
+    </mat-card>
+  }
+
+</div>
